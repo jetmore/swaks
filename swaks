@@ -119,46 +119,63 @@ sub open_link {
 		push(@extra_options, "LocalAddr", $G::link{lint})  if ($G::link{lint});
 		push(@extra_options, "LocalPort", $G::link{lport}) if ($G::link{lport});
 
-		# this is the preferred method, using IO::Socket::IP for everything
-		if (avail("socket_inet")) {
-			if ($G::link{force_ipv6}) {
-				push(@extra_options, "Family", Socket::AF_INET6() );
-			} elsif ($G::link{force_ipv4}) {
-				push(@extra_options, "Family", Socket::AF_INET() );
+		if ($G::socks{use}) {
+			if (!avail('socket_socks')) {
+				ptrans(12, 'Error socks requested, but IO::Socket::Socks not available');
+				exit(1);
 			}
-			$G::link{sock} = IO::Socket::IP->new(
-				PeerAddr  => $G::link{server},
-				PeerPort  => $G::link{port},
-				Proto     => 'tcp',
-				Timeout   => $G::link{timeout},
-				@extra_options
-			);
-		} elsif (avail("socket_ipv6_legacy")) {
-			# if IO::Socket::INET6 is available, use it for both v4 and v6 connections
-			# this block is deprecated, in the future we will only support IO::Socket::IP
-			if ($G::link{force_ipv6}) {
-				push(@extra_options, "Domain", Socket::AF_INET6() );
-			} elsif ($G::link{force_ipv4}) {
-				push(@extra_options, "Domain", Socket::AF_INET() );
-			}
-
-			$G::link{sock} = IO::Socket::INET6->new(
-				PeerAddr  => $G::link{server},
-				PeerPort  => $G::link{port},
-				Proto     => 'tcp',
-				Timeout   => $G::link{timeout},
+			ptrans(11, 'Connecting via SOCKS ' . $G::socks{host} . ':' . $G::socks{port});
+			$G::link{sock} = IO::Socket::Socks->new(
+				ProxyAddr	=> $G::socks{host},
+				ProxyPort	=> $G::socks{port},
+				SocksResolve => $G::socks{version},
+				ConnectAddr  => $G::link{server},
+				ConnectPort  => $G::link{port},
+				Timeout	  => $G::link{timeout},
 				@extra_options
 			);
 		} else {
-			# If we've fallen through to here, try IO::Socket::INET, we won't be able to support IPv6
-			# this block is deprecated, in the future we will only support IO::Socket::IP
-			$G::link{sock} = IO::Socket::INET->new(
-				PeerAddr  => $G::link{server},
-				PeerPort  => $G::link{port},
-				Proto     => 'tcp',
-				Timeout   => $G::link{timeout},
-				@extra_options
-			);
+			# this is the preferred method, using IO::Socket::IP for everything
+			if (avail("socket_inet")) {
+				if ($G::link{force_ipv6}) {
+					push(@extra_options, "Family", Socket::AF_INET6() );
+				} elsif ($G::link{force_ipv4}) {
+					push(@extra_options, "Family", Socket::AF_INET() );
+				}
+				$G::link{sock} = IO::Socket::IP->new(
+					PeerAddr  => $G::link{server},
+					PeerPort  => $G::link{port},
+					Proto	 => 'tcp',
+					Timeout   => $G::link{timeout},
+					@extra_options
+				);
+			} elsif (avail("socket_ipv6_legacy")) {
+				# if IO::Socket::INET6 is available, use it for both v4 and v6 connections
+				# this block is deprecated, in the future we will only support IO::Socket::IP
+				if ($G::link{force_ipv6}) {
+					push(@extra_options, "Domain", Socket::AF_INET6() );
+				} elsif ($G::link{force_ipv4}) {
+					push(@extra_options, "Domain", Socket::AF_INET() );
+				}
+
+				$G::link{sock} = IO::Socket::INET6->new(
+					PeerAddr  => $G::link{server},
+					PeerPort  => $G::link{port},
+					Proto	 => 'tcp',
+					Timeout   => $G::link{timeout},
+					@extra_options
+				);
+			} else {
+				# If we've fallen through to here, try IO::Socket::INET, we won't be able to support IPv6
+				# this block is deprecated, in the future we will only support IO::Socket::IP
+				$G::link{sock} = IO::Socket::INET->new(
+					PeerAddr  => $G::link{server},
+					PeerPort  => $G::link{port},
+					Proto	 => 'tcp',
+					Timeout   => $G::link{timeout},
+					@extra_options
+				);
+			}
 		}
 
 		if ($@) {
@@ -1957,6 +1974,7 @@ sub load_dependencies {
 		pipe            => { name => "Pipe Transport",           req => ['IPC::Open2']        },
 		socket_unix     => { name => "UNIX Socket Transport",    req => ['IO::Socket::UNIX']  },
 		socket_inet     => { name => "IPv4/v6 Socket Transport", req => ['IO::Socket::IP']    },
+		socket_socks    => { name => "SOCKS Transport",          req => ['IO::Socket::Socks'] },
 		date_manip      => { name => "Date Manipulation",        req => ['POSIX']             },
 		hostname        => { name => "Local Hostname Detection", req => ['Sys::Hostname']     },
 		hires_timing    => { name => "High Resolution Timing",   req => ['Time::HiRes']       },
@@ -2458,6 +2476,23 @@ sub get_option_struct {
 		  cfgs    => OP_ARG_REQ|OP_FROM_PROMPT,
 		  prompt  => 'PROXY dest_port: ',                                  match  => '^.+$',
 		  okey    => 'proxy_dest_port',                                    type   => 'scalar', },
+
+		# SOCKS Proxy
+		# SOCKS proxy host
+		{ opts    => ['socks-host'],                                       suffix => ':s',
+		  cfgs    => OP_ARG_REQ|OP_FROM_PROMPT,
+		  prompt  => 'SOCKS host: ',                                       match  => '^.+$',
+		  okey    => 'socks_host',                                         type   => 'scalar', },
+		# SOCKS proxy port
+		{ opts    => ['socks-port'],                                       suffix => ':s',
+		  cfgs    => OP_ARG_REQ|OP_FROM_PROMPT,
+		  prompt  => 'SOCKS port: ',                                       match  => '^[0-9]+$',
+		  okey    => 'socks_port',                                         type   => 'scalar', },
+		# SOCKS proxy version
+		{ opts    => ['socks-version'],                                    suffix => ':s',
+		  cfgs    => OP_ARG_REQ|OP_FROM_PROMPT,
+		  prompt  => 'SOCKS version: ',                                    match  => '^[4|5]$',
+		  okey    => 'socks_version',                                      type   => 'scalar', },
 
 		# this option serve no purpose other than testing the deprecation system
 		{ opts    => ['trigger-deprecation'],                              suffix => ':s',
@@ -3713,6 +3748,14 @@ sub process_args {
 			ptrans(12, 'unknown --proxy-family argument ' . $G::proxy{attr}{family} . ' for version 1');
 			exit(35);
 		}
+	}
+
+	$G::socks{use} = 0;
+	if (get_arg('socks_host', $o)) {
+		$G::socks{use} = 1;
+		$G::socks{host} = get_arg('socks_host', $o);
+		$G::socks{port} = defined(get_arg('socks_port', $o)) ? get_arg('socks_port', $o) : 1080;
+		$G::socks{version} = defined(get_arg('socks_version', $o)) ? get_arg('socks_version', $o) : 5;
 	}
 
 	# Handle AUTH options
