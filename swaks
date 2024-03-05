@@ -317,6 +317,7 @@ sub sendmail {
 	# send MAIL
 	# 0 = mail succeeded
 	# 1 = prdr required but not advertised
+	# 2 = smtputf8 required but not advertised
 	$G::drop_before_read = 1 if ($G::drop_after_send eq 'mail');
 	my $result = do_smtp_mail($ehlo, $from); # failures in this handled by smtp_mail_callback
 	if ($result == 1) {

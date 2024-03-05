@@ -471,11 +471,11 @@ If the remote server supports it, attempt SMTP PIPELINING (RFC 2920). (Arg-None)
 
 =item --prdr
 
-If the server supports it, attempt Per-Recipient Data Response (PRDR) (L<https://tools.ietf.org/html/draft-hall-prdr-00.txt>).  PRDR is not yet standardized, but MTAs have begun implementing the proposal. (Arg-None)
+Attempt a Per-Recipient Data Response (PRDR) (L<https://tools.ietf.org/html/draft-hall-prdr-00.txt>) transaction. If the server does not support it, the transaction will fail. PRDR is not yet standardized, but MTAs have begun implementing the proposal. (Arg-None)
 
 =item --smtputf8
 
-If the server supports it, attempt SMTPUTF8 (RFC 6531). (Arg-None)
+Require SMTPUTF8 (RFC 6531), which is used to tell the mail server that the transmitted message will contain non-ASCII characters. If the server does not support SMTPUTF8, the transaction will fail. (Arg-None)
 
 =item --force-getpwuid
 
