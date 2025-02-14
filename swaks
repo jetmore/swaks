@@ -2300,6 +2300,10 @@ sub get_option_struct {
 		  cfgs    => OP_ARG_REQ,
 		  okey    => 'attach_type',       akey => 'attach_accum',          type   => 'list', },
 		# A file to attach
+		{ opts    => ['attach-id'],                                      suffix => ':s',
+		  cfgs    => OP_ARG_REQ,
+		  okey    => 'attach_id',       akey => 'attach_accum',          type   => 'list', },
+		# A file to attach
 		{ opts    => ['attach'],                                           suffix => ':s',
 		  cfgs    => OP_ARG_REQ|OP_FROM_FILE,
 		  okey    => 'attach_attach',     akey => 'attach_accum',          type   => 'list', },
@@ -3300,6 +3304,7 @@ sub process_args {
 		# first text/plain part
 		my $mime_type = '%SWAKS_DEFAULT_MIMETYTPE%';
 		my $next_name = undef();
+		my $next_id = undef();
 		my %parts     = ( body => [], rest => [] );
 		$bound        = "----=_MIME_BOUNDARY_000_$$";
 		foreach my $part (@$attach_accum) {
@@ -3309,12 +3314,16 @@ sub process_args {
 			elsif ($part eq 'attach_name') {
 				$next_name = get_arg($part, $o);
 			}
+			elsif ($part eq 'attach_id') {
+				$next_id = get_arg($part, $o);
+			}
 			elsif ($part eq 'attach_body') {
 				if ($mime_type eq '%SWAKS_DEFAULT_MIMETYTPE%') {
 					$mime_type = 'text/plain';
 				}
 				push(@{$parts{body}}, { body => get_arg($part, $o), type => $mime_type });
 				$next_name = undef(); # can't set filename for body, unset next_name so random attachment doesn't get it
+				$next_id = undef(); # can't set id for body
 				$mime_type = '%SWAKS_DEFAULT_MIMETYTPE%'; # after each body, reset the default mime type
 			}
 			elsif ($part eq 'attach_attach') {
@@ -3333,6 +3342,10 @@ sub process_args {
 						$tpart->{name} = $filename;
 						$tpart->{name} =~ s|^.*/([^/]+)$|$1|;
 					}
+				}
+				if (defined($next_id)) {
+					$tpart->{id} = $next_id;
+					$next_id     = undef();
 				}
 				push(@{$parts{rest}}, $tpart);
 			} else {
@@ -3889,6 +3902,9 @@ sub encode_mime_part {
 			if (!($part->{type} =~ m|^text/|i && $no_attach_text)) {
 				$text .= "Content-Disposition: attachment\n";
 			}
+		}
+		if ($part->{id}) {
+			$text .= "Content-ID: $part->{id}\n"
 		}
 		$text .= "Content-Transfer-Encoding: BASE64\n"
 		      .  "\n" . eb64($part->{body}, "\n") . "\n";
