@@ -1378,6 +1378,14 @@ DATA OPTIONS
         this option, it causes no filename information to be included for
         the next MIME part, even if Swaks could generate it from the local
         file name. (Arg-Optional)
+    
+    --attach-id [<name>]
+        This option sets the Content-ID that will be included in the MIME part
+        created for the next "--attach" option. This Content-ID can then be referenced 
+        in the HTML body using cid:contentID. If no argument is set for
+        this option, it causes no Content-ID information to be included for
+        the next MIME part, even if Swaks could generate it from the local
+        file name. (Arg-Optional)
 
     -ah, --add-header <header>
         This option allows headers to be added to the DATA. If
