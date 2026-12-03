@@ -317,11 +317,16 @@ sub sendmail {
 	# send MAIL
 	# 0 = mail succeeded
 	# 1 = prdr required but not advertised
+	# 2 = dsn required but not advertised
 	$G::drop_before_read = 1 if ($G::drop_after_send eq 'mail');
 	my $result = do_smtp_mail($ehlo, $from); # failures in this handled by smtp_mail_callback
 	if ($result == 1) {
 		ptrans(12, "Host did not advertise PRDR support");
 		do_smtp_quit(1, 30);
+	}
+	elsif ($result == 2) {
+		ptrans(12, "Host did not advertise DSN support");
+		do_smtp_quit(1, 31);
 	}
 	do_smtp_drop()     if ($G::drop_after eq 'mail');
 	do_smtp_quit(1, 0) if ($G::quit_after eq 'mail');
@@ -1241,6 +1246,8 @@ sub do_smtp_helo {
 					$G::pipeline_adv = 1;
 				} elsif ($l =~ /^PRDR$/) {
 					$e->{PRDR} = 1;
+				} elsif ($l =~ /^DSN\b/) {
+					$e->{DSN} = 1;
 				}
 			}
 			return(1);
@@ -1257,6 +1264,21 @@ sub do_smtp_mail {
 	my $e = shift;  # ehlo response
 	my $a = shift;  # from address
 	my $m = "MAIL FROM:<$a>";
+
+	# DSN (RFC 3461) is an ESMTP extension.  RET goes on MAIL FROM.  If DSN was
+	# requested but not advertised, either drop the parameters (--dsn-optional)
+	# or tell the caller so it can abort the transaction
+	$G::dsn{active} = 0;
+	if ($G::dsn{notify} || $G::dsn{ret}) {
+		if ($e->{DSN}) {
+			$G::dsn{active} = 1;
+			$m .= " RET=$G::dsn{ret}" if ($G::dsn{ret});
+		} elsif (!$G::dsn{optional}) {
+			return(2); # DSN was required but was not advertised.  Return error and let caller handle it
+		} else {
+			ptrans(11, "DSN not advertised by server, continuing without DSN parameters");
+		}
+	}
 
 	if ($G::prdr) {
 		if (!$e->{PRDR}) {
@@ -1283,8 +1305,12 @@ sub do_smtp_rcpt {
 	my @a = split(/,/, $m);
 	$G::smtp_rcpt_total = scalar(@a);
 
+	# DSN (RFC 3461): NOTIFY goes on each RCPT TO.  Only send it if the server
+	# advertised DSN (handled in do_smtp_mail)
+	my $notify = ($G::dsn{active} && $G::dsn{notify}) ? " NOTIFY=$G::dsn{notify}" : '';
+
 	foreach my $addr (@a) {
-		transact(cxn_string => 'RCPT TO:<' . $addr . '>', expect => '250', defer => 1,
+		transact(cxn_string => 'RCPT TO:<' . $addr . '>' . $notify, expect => '250', defer => 1,
 		         fail_callback => \&smtp_rcpt_callback);
 	}
 
@@ -2331,6 +2357,18 @@ sub get_option_struct {
 		{ opts    => ['prdr'],                                             suffix => '',
 		  cfgs    => OP_ARG_NONE,
 		  okey    => 'prdr',                                               type   => 'scalar', },
+		# DSN (RFC 3461): request delivery status notifications (RCPT TO NOTIFY)
+		{ opts    => ['notify'],                                           suffix => '=s',
+		  cfgs    => OP_ARG_REQ,
+		  okey    => 'dsn_notify',                                         type   => 'scalar', },
+		# DSN (RFC 3461): amount of original message returned in a DSN (MAIL FROM RET)
+		{ opts    => ['ret'],                                              suffix => '=s',
+		  cfgs    => OP_ARG_REQ,
+		  okey    => 'dsn_ret',                                            type   => 'scalar', },
+		# proceed with DSN parameters even if DSN was not advertised
+		{ opts    => ['dsn-optional'],                                     suffix => '',
+		  cfgs    => OP_ARG_NONE,
+		  okey    => 'dsn_optional',                                       type   => 'scalar', },
 		# use getpwuid building -f
 		{ opts    => ['force-getpwuid'],                                   suffix => '',
 		  cfgs    => OP_ARG_NONE,
@@ -3079,6 +3117,47 @@ sub process_args {
 		}
 	}
 	$G::protocol = $protos{$G::protocol}{proto};
+
+	# DSN (RFC 3461) options.  NOTIFY is a RCPT TO parameter, RET is a MAIL FROM parameter
+	$G::dsn = { notify => '', ret => '', optional => 0, active => 0 };
+	if (defined(my $dsn_notify_t = get_arg('dsn_notify', $o))) {
+		my @notify = ();
+		foreach my $val (split(/\s*,\s*/, uc($dsn_notify_t))) {
+			$val =~ s/^\s+|\s+$//g;
+			next if (!length($val));
+			if ($val !~ /^(NEVER|SUCCESS|FAILURE|DELAY)$/) {
+				ptrans(12, "Unknown --notify value '$val', valid values are NEVER, SUCCESS, FAILURE, and DELAY (comma separated), exiting");
+				exit(1);
+			}
+			push(@notify, $val) if (!grep { $_ eq $val } @notify);
+		}
+		if (!scalar(@notify)) {
+			ptrans(12, "--notify requires at least one of NEVER, SUCCESS, FAILURE, or DELAY, exiting");
+			exit(1);
+		}
+		if (scalar(@notify) > 1 && grep { $_ eq 'NEVER' } @notify) {
+			ptrans(12, "--notify NEVER cannot be combined with any other value, exiting");
+			exit(1);
+		}
+		$G::dsn{notify} = join(',', @notify);
+	}
+	if (defined(my $dsn_ret_t = get_arg('dsn_ret', $o))) {
+		my $ret = uc($dsn_ret_t);
+		$ret =~ s/^\s+|\s+$//g;
+		if ($ret ne 'FULL' && $ret ne 'HDRS') {
+			ptrans(12, "Unknown --ret value '$dsn_ret_t', valid values are FULL and HDRS, exiting");
+			exit(1);
+		}
+		$G::dsn{ret} = $ret;
+	}
+	$G::dsn{optional} = get_arg('dsn_optional', $o) ? 1 : 0;
+	if (($G::dsn{notify} || $G::dsn{ret}) && $G::protocol eq 'smtp') {
+		ptrans(12, "--notify and --ret require an ESMTP (or LMTP) transaction, exiting");
+		exit(1);
+	}
+	if ($G::dsn{notify} =~ /(SUCCESS|DELAY)/ && !$G::dsn{ret} && !scalar(keys(%G::dump_args))) {
+		ptrans(11, "--notify includes SUCCESS or DELAY but no --ret was given, so returned DSNs will not include the original message");
+	}
 
 	# set global options for --quit-after, --drop-after, and --drop-after-send
 	foreach my $opt ('quit_after', 'drop_after', 'drop_after_send') {
@@ -4010,6 +4089,9 @@ sub get_running_state {
 			"  timeout         = $G::link{timeout}",
 			'  pipeline        = ' . ($G::pipeline    ? 'TRUE' : 'FALSE'),
 			'  prdr            = ' . ($G::prdr        ? 'TRUE' : 'FALSE'),
+			'  dsn notify      = ' . ($G::dsn{notify}  ? $G::dsn{notify} : '-'),
+			'  dsn ret         = ' . ($G::dsn{ret}     ? $G::dsn{ret}    : '-'),
+			'  dsn optional    = ' . ($G::dsn{optional} ? 'TRUE' : 'FALSE'),
 		]);
 	}
 

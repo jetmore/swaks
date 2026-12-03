@@ -473,6 +473,20 @@ If the remote server supports it, attempt SMTP PIPELINING (RFC 2920). (Arg-None)
 
 If the server supports it, attempt Per-Recipient Data Response (PRDR) (L<https://tools.ietf.org/html/draft-hall-prdr-00.txt>).  PRDR is not yet standardized, but MTAs have begun implementing the proposal. (Arg-None)
 
+=item --notify <SUCCESS[,FAILURE][,DELAY] | NEVER>
+
+Request Delivery Status Notifications (DSN, RFC 3461) for the recipients of this transaction by adding a C<NOTIFY> parameter to every C<RCPT TO> command.  The argument is a comma-separated list of C<SUCCESS> (notify on successful delivery), C<FAILURE> (notify on final delivery failure), C<DELAY> (notify when delivery is delayed for an unusual amount of time), and C<NEVER> (do not generate a DSN for this recipient).  C<NEVER> cannot be combined with any other value.  Values are case-insensitive.
+
+A server has to advertise the DSN ESMTP extension for these parameters to be sent.  If it does not, Swaks exits with an error unless C<--dsn-optional> is provided, in which case the transaction proceeds without DSN parameters.  Note that C<NOTIFY> only tells the server I<when> to send a notification - use C<--ret> to control I<what> is returned in it. (Arg-Required)
+
+=item --ret <FULL|HDRS>
+
+Add a C<RET> parameter to the C<MAIL FROM> command, asking the server to include either the C<FULL> original message or only its C<HDRS> (headers) in any DSN it generates for this transaction (RFC 3461).  This parameter is commonly required in practice for C<--notify SUCCESS> and C<--notify DELAY> to produce a useful notification. (Arg-Required)
+
+=item --dsn-optional
+
+If DSN parameters were requested with C<--notify> or C<--ret>, proceed with the transaction even if the server did not advertise the DSN extension.  The DSN parameters are omitted in that case.  Without this option, a server that does not advertise DSN is treated as a fatal error. (Arg-None)
+
 =item --force-getpwuid
 
 Tell Swaks to use the system-default method of determining the current user's username for the default sender local-part instead of trying C<$LOGNAME> first.  Despite the UNIX-ish-specific option name, this option also works on Windows. (Arg-None)
@@ -1187,6 +1201,10 @@ error in TLS transaction
 =item Z<>30
 
 PRDR requested/required but not advertised
+
+=item Z<>31
+
+DSN requested/required but not advertised
 
 =item Z<>32
 
