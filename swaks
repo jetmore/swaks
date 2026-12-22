@@ -801,6 +801,11 @@ sub start_tls {
 	$G::link{tls}{server_cert_host_target}         = '';
 	$G::link{tls}{server_cert_verification_status} = undef;
 	$G::link{tls}{server_cert_host_target}         = $G::tls_verify_target || $G::link{server};
+	# A trailing dot marks the DNS root and denotes the same host as the
+	# same name without it; X509_check_host does not accept it, so strip
+	# one trailing dot from the verification target only (the connection
+	# itself still uses the host as given).
+	$G::link{tls}{server_cert_host_target} =~ s/\.$//;
 	$G::link{tls}{server_cert_error_components}    = {};
 
 	start_tls_build_ctx($G::link{tls}) || return(0);
