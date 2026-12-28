@@ -11,3 +11,4 @@ Protocol Info:
   timeout         = 2
   pipeline        = FALSE
   prdr            = FALSE
+  smtputf8        = FALSE

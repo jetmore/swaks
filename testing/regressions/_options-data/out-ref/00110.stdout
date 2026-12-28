@@ -50,6 +50,7 @@ Protocol Info:
   timeout         = 30
   pipeline        = FALSE
   prdr            = FALSE
+  smtputf8        = FALSE
 
 XCLIENT Info:
   xclient = no

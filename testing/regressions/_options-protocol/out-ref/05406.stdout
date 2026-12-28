@@ -20,6 +20,7 @@ Protocol Info:
   timeout         = 30
   pipeline        = FALSE
   prdr            = FALSE
+  smtputf8        = FALSE
 
 TLS / Encryption Info:
   tls                 = starttls (required)

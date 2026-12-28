@@ -125,7 +125,6 @@
    13 accept   fail accept (fail is in rcpt)     (note the rcpt-failed address isn't shown at all for prdr)
    14 fail-prdr   fail-rcpt  accept
 
-
 00600 - auth
     0 PLAIN success
     1 LOGIN success
@@ -161,13 +160,16 @@
    37 --auth-plaintext --auth-hide-password
    38 --auth-plaintext --auth-hide-password (LOGIN-INITIAL)
 
+00700 - SMTPUTF8
+    0 - happy path, requested, advertised, sent to server
+    1 - fails when not advertised
+
 00800 - proxy
     0 v1 (implicit), --proxy-*, success
     1 v1 (explicit), --proxy, success
     2 v2, --proxy-*, success
     3 v2, --proxy, success
     4 proxy + tls-on-connect (note I couldn't get this to work over pipe, suspect issue w/ smtp-server.pl)
-
 
 
 
